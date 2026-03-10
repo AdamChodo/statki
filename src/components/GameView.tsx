@@ -240,7 +240,9 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
     const result: 'hit' | 'miss' = enemyGrid[row][col] === 'ship' ? 'hit' : 'miss'
 
-    setCurrentTurn(opponentIdRef.current)
+    // Trafienie = gracz zachowuje turę; pudło = tura przechodzi na przeciwnika
+    const nextTurn = result === 'hit' ? playerId : opponentIdRef.current
+    setCurrentTurn(nextTurn)
     addShot({ row, col, result, player_id: playerId })
 
     await supabase.from('shots').insert({ game_id: gameId, player_id: playerId, row, col, result })
@@ -255,11 +257,11 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
         .from('games')
         .update({ status: 'finished', winner_id: playerId, current_turn: null })
         .eq('id', gameId)
-    } else if (opponentIdRef.current) {
-      // Przekaż turę przeciwnikowi
+    } else {
+      // Trafienie: zostaje ta sama tura; pudło: przekaż turę przeciwnikowi
       await supabase
         .from('games')
-        .update({ current_turn: opponentIdRef.current })
+        .update({ current_turn: nextTurn })
         .eq('id', gameId)
     }
   }
