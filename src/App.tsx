@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Board from './components/Board'
 import ShipPanel from './components/ShipPanel'
 import Lobby from './components/Lobby'
+import GameView from './components/GameView'
 import type { GameSession } from './components/Lobby'
 import { SHIP_DEFINITIONS } from './store/types'
 import type { PlacedShip, SelectingShip, Orientation } from './store/types'
@@ -14,9 +15,6 @@ type Phase = 'lobby' | 'placement' | 'ready-waiting' | 'combat'
 
 // Stan testu połączenia z bazą danych
 type DbStatus = 'checking' | 'ok' | 'error'
-
-// Łączna liczba pól zajmowanych przez wszystkie statki
-const TOTAL_SHIP_CELLS = SHIP_DEFINITIONS.reduce((s, d) => s + d.size * d.count, 0)
 
 // Konwertuje listę postawionych statków na siatkę BoardGrid
 function placedShipsToGrid(ships: PlacedShip[]): BoardGrid {
@@ -56,10 +54,6 @@ export default function App() {
   const [selectedShip, setSelectedShip] = useState<SelectingShip | null>(null)
   const [orientation,  setOrientation]  = useState<Orientation>('horizontal')
 
-  // ── Statystyki walki ───────────────────────────────────────────────────
-  const [hits,   setHits]   = useState(0)
-  const [misses, setMisses] = useState(0)
-
   // ── Status Supabase ────────────────────────────────────────────────────
   const [dbStatus,   setDbStatus]   = useState<DbStatus>('checking')
   const [gamesCount, setGamesCount] = useState<number | null>(null)
@@ -84,25 +78,29 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [phase])
 
-  // ── Realtime: oczekiwanie na planszę przeciwnika ───────────────────────
+  // ── Realtime: oczekiwanie aż gra przejdzie w stan 'playing' ─────────────
+  // Tabela boards NIE ma włączonego Realtime – nasłuchujemy na games UPDATE
+  // (tabela games ma Realtime). Gdy drugi gracz skończy rozstawianie,
+  // status gry zmienia się na 'playing' – wtedy pobieramy planszę przeciwnika.
   useEffect(() => {
     if (phase !== 'ready-waiting' || !session) return
 
     const channel = supabase
-      .channel(`boards-ready-${session.gameId}`)
+      .channel(`game-status-${session.gameId}`)
       .on(
         'postgres_changes',
         {
-          event:  'INSERT',
+          event:  'UPDATE',
           schema: 'public',
-          table:  'boards',
-          filter: `game_id=eq.${session.gameId}`,
+          table:  'games',
+          filter: `id=eq.${session.gameId}`,
         },
-        payload => {
-          // Ignoruj własną planszę – nas interesuje tylko plansza przeciwnika
-          if (payload.new.player_id === session.playerId) return
-          const grid = placedShipsToGrid(payload.new.ships as PlacedShip[])
-          setEnemyGrid(grid)
+        async payload => {
+          if (payload.new.status !== 'playing') return
+          // Gra startuje – pobierz planszę przeciwnika z bazy
+          const opponentBoard = await fetchOpponentBoard(session)
+          if (!opponentBoard) return
+          setEnemyGrid(opponentBoard)
           setPhase('combat')
         },
       )
@@ -135,8 +133,6 @@ export default function App() {
 
     const own = placedShipsToGrid(placedShips)
     setOwnGrid(own)
-    setHits(0)
-    setMisses(0)
 
     // Zapisz własną planszę do Supabase
     const { error: saveErr } = await supabase
@@ -160,7 +156,11 @@ export default function App() {
     const isSolo = !game?.player2_id
 
     if (isSolo) {
-      // Tryb solo: losowa plansza jako "przeciwnik"
+      // Tryb solo: losowa plansza jako "przeciwnik", tura gracza od razu
+      await supabase
+        .from('games')
+        .update({ current_turn: session.playerId, status: 'playing' })
+        .eq('id', session.gameId)
       setEnemyGrid(placedShipsToGrid(randomPlacement()))
       setPhase('combat')
       return
@@ -169,6 +169,20 @@ export default function App() {
     // Tryb multiplayer: pobierz planszę przeciwnika jeśli już zapisana
     const opponentBoard = await fetchOpponentBoard(session)
     if (opponentBoard) {
+      // Obaj gracze gotowi – ustaw status na 'playing' i turę na player1
+      // status='playing' jest kluczowe: wyzwala Realtime u gracza w ready-waiting
+      const { data: gameData } = await supabase
+        .from('games')
+        .select('current_turn, player1_id')
+        .eq('id', session.gameId)
+        .single()
+      await supabase
+        .from('games')
+        .update({
+          status:       'playing',
+          current_turn: gameData?.current_turn ?? gameData?.player1_id,
+        })
+        .eq('id', session.gameId)
       setEnemyGrid(opponentBoard)
       setPhase('combat')
     } else {
@@ -181,8 +195,6 @@ export default function App() {
     setPhase('placement')
     setOwnGrid(null)
     setEnemyGrid(null)
-    setHits(0)
-    setMisses(0)
   }
 
   function handlePlace(row: number, col: number) {
@@ -208,13 +220,6 @@ export default function App() {
         ? { definitionId: nextDef.id, instanceIndex: newPlaced.filter(s => s.definitionId === nextDef.id).length, size: nextDef.size }
         : null)
     }
-  }
-
-  // Strzał w planszę PRZECIWNIKA – sprawdza wynik na zamrożonej siatce startowej
-  function handleShot(row: number, col: number) {
-    if (!enemyGrid) return
-    if (enemyGrid[row][col] === 'ship') setHits(h => h + 1)
-    else                                setMisses(m => m + 1)
   }
 
   // ── Render ─────────────────────────────────────────────────────────────
@@ -298,87 +303,13 @@ export default function App() {
       )}
 
       {/* ── FAZA WALKI ───────────────────────────────────────────────── */}
-      {phase === 'combat' && enemyGrid && ownGrid && (
-        <div className="flex gap-8 items-start">
-
-          {/* Panel statystyk */}
-          <div className="bg-gray-900 border border-gray-700 rounded-xl p-5 w-60 flex flex-col gap-4 select-none">
-            <h2 className="text-white font-bold text-base uppercase tracking-widest text-center">
-              Faza walki
-            </h2>
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex justify-between text-xs text-gray-400">
-                <span>Zatopione pola</span>
-                <span className="font-mono text-white">{hits}/{TOTAL_SHIP_CELLS}</span>
-              </div>
-              <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-red-500 rounded-full transition-all duration-300"
-                  style={{ width: `${(hits / TOTAL_SHIP_CELLS) * 100}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { label: 'Trafienia', value: hits,   color: 'text-red-400' },
-                { label: 'Pudła',     value: misses, color: 'text-slate-400' },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="bg-gray-800 rounded-lg p-3 text-center border border-gray-700">
-                  <div className={`text-2xl font-bold font-mono ${color}`}>{value}</div>
-                  <div className="text-xs text-gray-500 mt-0.5">{label}</div>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-center text-xs text-gray-500">
-              {hits + misses > 0
-                ? <>Celność: <span className="text-white font-mono">{Math.round(hits / (hits + misses) * 100)}%</span></>
-                : 'Kliknij planszę przeciwnika aby strzelić'}
-            </div>
-
-            {hits === TOTAL_SHIP_CELLS && (
-              <div className="text-center text-green-400 font-bold text-sm animate-pulse">
-                🎉 Wszystkie statki zatopione!
-              </div>
-            )}
-
-            <button
-              onClick={handleBackToPlacement}
-              className="mt-auto w-full py-2.5 rounded-lg text-sm font-medium
-                bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
-                transition-colors cursor-pointer"
-            >
-              ← Wróć do rozstawiania
-            </button>
-          </div>
-
-          {/* Plansza przeciwnika – tu gracz strzela, statki ukryte */}
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-              Plansza przeciwnika
-            </p>
-            <Board
-              initialGrid={enemyGrid}
-              showShips={false}
-              onCellClick={handleShot}
-            />
-          </div>
-
-          {/* Własna plansza – tylko podgląd, bez interakcji */}
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-              Twoja plansza
-            </p>
-            <Board
-              initialGrid={ownGrid}
-              showShips={true}
-              readonly={true}
-            />
-          </div>
-
-        </div>
+      {phase === 'combat' && enemyGrid && ownGrid && session && (
+        <GameView
+          session={session}
+          ownGrid={ownGrid}
+          enemyGrid={enemyGrid}
+          onBack={handleBackToPlacement}
+        />
       )}
     </div>
   )

@@ -224,7 +224,7 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
   // ── Renderowanie planszy ─────────────────────────────────────────────────
 
   // Kursor celownika aktywny gdy statek jest wybrany (placement) lub w trybie walki
-  const showCrosshair = isPlacementMode ? !!placement.selectedShip : true
+  const showCrosshair = isPlacementMode ? !!placement.selectedShip : !readonly
 
   return (
     <div className={`inline-block ${showCrosshair ? 'crosshair-cursor' : ''}`}>
