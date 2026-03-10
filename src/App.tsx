@@ -198,12 +198,11 @@ export default function App() {
   }
 
   function handlePlayAgain() {
-    setSession(null)
     setPlacedShips([])
     setSelectedShip(null)
     setOwnGrid(null)
     setEnemyGrid(null)
-    setPhase('lobby')
+    setPhase('placement')
   }
 
   function handlePlace(row: number, col: number) {

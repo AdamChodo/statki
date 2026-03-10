@@ -163,7 +163,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId])
 
-  // ── Realtime: zmiany tury i końca gry ────────────────────────────────────
+  // ── Realtime: zmiany tury, końca gry i rematchu ──────────────────────────
   useEffect(() => {
     const ch = supabase
       .channel(`turn-${gameId}`)
@@ -172,9 +172,11 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAg
         { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
         payload => {
           if (payload.new.status === 'finished') {
-            // Gra skończona – ustal wynik na podstawie winner_id
             setGameResult(payload.new.winner_id === playerId ? 'won' : 'lost')
             setCurrentTurn(null)
+          } else if (payload.new.status === 'rematch') {
+            // Przeciwnik zainicjował rematch – zresetuj lokalny stan i wróć do rozstawiania
+            onPlayAgain()
           } else {
             setCurrentTurn(payload.new.current_turn)
           }
@@ -276,6 +278,23 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAg
     prevSunkOwnCount.current = sunkOwnShips.length
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sunkOwnShips.length])
+
+  // ── Rematch ───────────────────────────────────────────────────────────────
+  async function handleRematch() {
+    const isSolo = !opponentIdRef.current
+    if (!isSolo) {
+      // Multiplayer: wyczyść dane gry i zasygnalizuj rematch przez Realtime
+      await supabase.from('shots').delete().eq('game_id', gameId)
+      await supabase.from('boards').delete().eq('game_id', gameId)
+      await supabase.from('games').update({
+        status:       'rematch',
+        winner_id:    null,
+        current_turn: null,
+      }).eq('id', gameId)
+    }
+    // Lokalny reset – onPlayAgain() wykona też drugi gracz po odebraniu Realtime
+    onPlayAgain()
+  }
 
   // ── Strzał w planszę przeciwnika ─────────────────────────────────────────
   async function handleShot(row: number, col: number) {
@@ -424,7 +443,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAg
             <div className="flex flex-col gap-2">
               {gameResult && (
                 <button
-                  onClick={onPlayAgain}
+                  onClick={handleRematch}
                   className="py-2 px-3 rounded-lg text-xs font-bold
                     bg-green-700 hover:bg-green-600 text-white border border-green-500
                     transition-colors cursor-pointer whitespace-nowrap"
@@ -500,7 +519,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAg
 
             {gameResult && (
               <button
-                onClick={onPlayAgain}
+                onClick={handleRematch}
                 className="w-full py-2.5 rounded-lg text-sm font-bold
                   bg-green-700 hover:bg-green-600 text-white border border-green-500
                   transition-colors cursor-pointer"
