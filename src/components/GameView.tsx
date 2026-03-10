@@ -68,6 +68,12 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
   const [toasts,   setToasts]   = useState<SunkToast[]>([])
   const toastIdRef              = useRef(0)
 
+  // Timer tury – 15 sekund; timerResetKey rośnie przy każdym strzale
+  // (isMyTurn może nie zmienić się przy trafieniu, więc sam nie wystarczy)
+  const TURN_SECONDS            = 15
+  const [timeLeft,      setTimeLeft]      = useState(TURN_SECONDS)
+  const [timerResetKey, setTimerResetKey] = useState(0)
+
   const opponentIdRef = useRef<string | null>(null)
 
   // ── Computed ──────────────────────────────────────────────────────────────
@@ -99,6 +105,40 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
     const id = ++toastIdRef.current
     setToasts(prev => [...prev, { id, message, type }])
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500)
+  }
+
+  // ── Timer tury ───────────────────────────────────────────────────────────
+  // Efekt odpala się gdy zmienia się: czyja tura, wynik gry lub timerResetKey
+  // (timerResetKey rośnie przy każdym strzale – resetuje timer po trafieniu
+  //  gdy isMyTurn pozostaje true i efekt normalnie by nie odpalił ponownie)
+  useEffect(() => {
+    setTimeLeft(TURN_SECONDS)
+    if (!isMyTurn || gameResult) return
+
+    const interval = setInterval(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(interval)
+          handleTimeOut()
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+
+    return () => clearInterval(interval)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMyTurn, gameResult, timerResetKey])
+
+  // Czas minął – przekaż turę bez strzału
+  async function handleTimeOut() {
+    if (!opponentIdRef.current || gameResult) return
+    setCurrentTurn(opponentIdRef.current)
+    setTimerResetKey(k => k + 1)
+    await supabase
+      .from('games')
+      .update({ current_turn: opponentIdRef.current })
+      .eq('id', gameId)
   }
 
   // ── Realtime: nowe strzały (natychmiastowa subskrypcja, bez czekania na init) ──
@@ -243,6 +283,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
     // Trafienie = gracz zachowuje turę; pudło = tura przechodzi na przeciwnika
     const nextTurn = result === 'hit' ? playerId : opponentIdRef.current
     setCurrentTurn(nextTurn)
+    setTimerResetKey(k => k + 1)   // zawsze resetuj timer po strzale
     addShot({ row, col, result, player_id: playerId })
 
     await supabase.from('shots').insert({ game_id: gameId, player_id: playerId, row, col, result })
@@ -302,20 +343,54 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
         ))}
       </div>
 
-      {/* Wskaźnik tury */}
-      <div className={`px-6 py-3 rounded-xl border text-sm font-bold tracking-wide transition-all ${
-        gameResult
-          ? gameResult === 'won'
-            ? 'bg-green-950 border-green-700 text-green-300'
-            : 'bg-red-950 border-red-700 text-red-300'
-          : isMyTurn
-            ? 'bg-green-950 border-green-700 text-green-300 animate-pulse'
-            : 'bg-gray-900 border-gray-700 text-gray-400'
-      }`}>
-        {gameResult === 'won'  && '🏆 Wygrałeś! Wszystkie statki przeciwnika zatopione!'}
-        {gameResult === 'lost' && '💀 Przegrałeś! Twoje statki zostały zatopione.'}
-        {!gameResult && isMyTurn  && '🎯 Twoja tura — kliknij planszę przeciwnika'}
-        {!gameResult && !isMyTurn && `⏳ Tura: ${opponentNickname || 'Przeciwnik'}`}
+      {/* Wskaźnik tury + timer */}
+      <div className="flex items-center gap-4">
+        <div className={`px-6 py-3 rounded-xl border text-sm font-bold tracking-wide transition-all ${
+          gameResult
+            ? gameResult === 'won'
+              ? 'bg-green-950 border-green-700 text-green-300'
+              : 'bg-red-950 border-red-700 text-red-300'
+            : isMyTurn
+              ? 'bg-green-950 border-green-700 text-green-300 animate-pulse'
+              : 'bg-gray-900 border-gray-700 text-gray-400'
+        }`}>
+          {gameResult === 'won'  && '🏆 Wygrałeś! Wszystkie statki przeciwnika zatopione!'}
+          {gameResult === 'lost' && '💀 Przegrałeś! Twoje statki zostały zatopione.'}
+          {!gameResult && isMyTurn  && '🎯 Twoja tura — kliknij planszę przeciwnika'}
+          {!gameResult && !isMyTurn && `⏳ Tura: ${opponentNickname || 'Przeciwnik'}`}
+        </div>
+
+        {/* Kółkowy timer – widoczny tylko podczas aktywnej tury */}
+        {!gameResult && (
+          <div className="relative w-12 h-12 flex-shrink-0">
+            <svg width="48" height="48" viewBox="0 0 48 48" className="-rotate-90">
+              {/* Tło kółka */}
+              <circle cx="24" cy="24" r="20" fill="none" stroke="#374151" strokeWidth="4" />
+              {/* Postęp */}
+              <circle
+                cx="24" cy="24" r="20"
+                fill="none"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={`${2 * Math.PI * 20}`}
+                strokeDashoffset={`${2 * Math.PI * 20 * (1 - timeLeft / TURN_SECONDS)}`}
+                className={`transition-all duration-700 ${
+                  isMyTurn
+                    ? timeLeft <= 5 ? 'stroke-red-500' : 'stroke-green-500'
+                    : 'stroke-gray-600'
+                }`}
+              />
+            </svg>
+            {/* Liczba sekund w środku */}
+            <span className={`absolute inset-0 flex items-center justify-center text-sm font-bold font-mono ${
+              isMyTurn
+                ? timeLeft <= 5 ? 'text-red-400' : 'text-white'
+                : 'text-gray-500'
+            }`}>
+              {timeLeft}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="flex gap-8 items-start">
