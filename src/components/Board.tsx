@@ -3,7 +3,8 @@ import type { PlacedShip, Orientation } from '../store/types'
 import { computeCells, isValidPlacement, computeExclusionZone } from '../store/placement'
 
 // Możliwe stany pojedynczego pola w trybie walki
-export type CellState = 'empty' | 'ship' | 'hit' | 'miss'
+// 'sunk' – pole należące do całkowicie zatopionego statku
+export type CellState = 'empty' | 'ship' | 'hit' | 'miss' | 'sunk'
 export type BoardGrid  = CellState[][]
 
 const ROW_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
@@ -18,12 +19,14 @@ const COMBAT_COLOR: Record<CellState, string> = {
   ship:  'bg-gray-500',
   hit:   'bg-red-600',
   miss:  'bg-slate-100',
+  sunk:  'bg-orange-700',  // zatopiony statek – ciemny pomarańcz
 }
 const COMBAT_HOVER: Record<CellState, string> = {
   empty: 'bg-blue-300',
   ship:  'bg-gray-300',
   hit:   'bg-red-400',
   miss:  'bg-slate-200',
+  sunk:  'bg-orange-600',
 }
 
 // ─── Kolory trybu rozstawiania ─────────────────────────────────────────────
@@ -154,7 +157,7 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
   function handleCombatClick(row: number, col: number) {
     if (readonly) return
     const state = grid[row][col]
-    if (state === 'hit' || state === 'miss') return
+    if (state === 'hit' || state === 'miss' || state === 'sunk') return
 
     setGrid(prev => {
       const next = prev.map(r => [...r])
@@ -202,9 +205,9 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
     }
 
     // Tryb walki
-    const state   = visibleCombatState(grid[rowIdx][colIdx])
-    const canShoot = state !== 'hit' && state !== 'miss'
-    const bg = hovered && canShoot ? COMBAT_HOVER[state] : COMBAT_COLOR[state]
+    const state    = visibleCombatState(grid[rowIdx][colIdx])
+    const canShoot = state !== 'hit' && state !== 'miss' && state !== 'sunk'
+    const bg       = hovered && canShoot ? COMBAT_HOVER[state] : COMBAT_COLOR[state]
 
     return (
       <div
@@ -216,6 +219,7 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
         onMouseLeave={() => setHoveredCell(null)}
       >
         {state === 'miss' && <span className="text-slate-400 text-xl leading-none font-black">×</span>}
+        {state === 'sunk' && <span className="text-orange-200 text-base leading-none">⚓</span>}
         {exploding && <ExplosionOverlay isHit={grid[rowIdx][colIdx] === 'hit'} />}
       </div>
     )

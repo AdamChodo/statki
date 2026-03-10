@@ -3,6 +3,7 @@ import Board from './Board'
 import type { BoardGrid, CellState } from './Board'
 import type { GameSession } from './Lobby'
 import { SHIP_DEFINITIONS } from '../store/types'
+import type { PlacedShip } from '../store/types'
 import { supabase } from '../lib/supabaseClient'
 
 const TOTAL_SHIP_CELLS = SHIP_DEFINITIONS.reduce((s, d) => s + d.size * d.count, 0)
@@ -14,10 +15,16 @@ interface Shot {
   player_id: string
 }
 
+interface SunkToast {
+  id: number
+  message: string
+  type: 'enemy' | 'own'
+}
+
 interface GameViewProps {
   session:   GameSession
-  ownGrid:   BoardGrid   // własna plansza z rozstawionymi statkami
-  enemyGrid: BoardGrid   // plansza przeciwnika (startowa, bez strzałów)
+  ownGrid:   BoardGrid
+  enemyGrid: BoardGrid
   onBack:    () => void
 }
 
@@ -27,26 +34,60 @@ function applyShots(baseGrid: BoardGrid, shots: Shot[]): BoardGrid {
   return grid
 }
 
+// Zwraca statki, które zostały w całości trafione (wszystkie komórki w zbiorze trafień)
+function computeSunkShips(ships: PlacedShip[], hitShots: Shot[]): PlacedShip[] {
+  const hitCells = new Set(hitShots.map(s => `${s.row}-${s.col}`))
+  return ships.filter(ship => ship.cells.every(([r, c]) => hitCells.has(`${r}-${c}`)))
+}
+
+// Nakłada 'sunk' na siatkę dla podanych statków
+function markSunkCells(grid: BoardGrid, sunkShips: PlacedShip[]): BoardGrid {
+  const result = grid.map(r => [...r]) as BoardGrid
+  for (const ship of sunkShips) {
+    for (const [r, c] of ship.cells) result[r][c] = 'sunk'
+  }
+  return result
+}
+
 export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameViewProps) {
   const { gameId, playerId, playerNumber } = session
 
-  // Jeden zbiorczy stan strzałów – zarówno moje, jak i przeciwnika
-  // Dedulikacja via seenShots zapobiega podwójnemu dodaniu
-  // (history fetch + Realtime mogą przynieść ten sam strzał)
-  const [shots, setShots]               = useState<Shot[]>([])
-  const seenShots                        = useRef(new Set<string>())
+  // Jeden zbiorczy stan strzałów – dedulikacja via seenShots
+  const [shots, setShots]                   = useState<Shot[]>([])
+  const seenShots                            = useRef(new Set<string>())
+
+  // Układy statków pobrane z bazy
+  const [ownShips,   setOwnShips]   = useState<PlacedShip[]>([])
+  const [enemyShips, setEnemyShips] = useState<PlacedShip[]>([])
 
   const [opponentNickname, setOpponentNickname] = useState('')
   const [currentTurn,      setCurrentTurn]      = useState<string | null>(null)
   const [gameResult,       setGameResult]       = useState<'won' | 'lost' | null>(null)
 
+  // Kolejka powiadomień o zatopieniu
+  const [toasts,   setToasts]   = useState<SunkToast[]>([])
+  const toastIdRef              = useRef(0)
+
   const opponentIdRef = useRef<string | null>(null)
 
-  // Strzały podzielone na moje i przeciwnika (computed z shots)
+  // ── Computed ──────────────────────────────────────────────────────────────
+
   const myShots    = useMemo(() => shots.filter(s => s.player_id === playerId),  [shots, playerId])
   const theirShots = useMemo(() => shots.filter(s => s.player_id !== playerId),  [shots, playerId])
 
-  // ── Pomocnik: dodaj strzał z dedulikacją ─────────────────────────────────
+  // Statki zatopione przeze mnie (na planszy przeciwnika)
+  const sunkEnemyShips = useMemo(
+    () => computeSunkShips(enemyShips, myShots.filter(s => s.result === 'hit')),
+    [enemyShips, myShots],
+  )
+  // Moje statki zatopione przez przeciwnika
+  const sunkOwnShips = useMemo(
+    () => computeSunkShips(ownShips, theirShots.filter(s => s.result === 'hit')),
+    [ownShips, theirShots],
+  )
+
+  // ── Pomocniki ─────────────────────────────────────────────────────────────
+
   function addShot(s: Shot) {
     const key = `${s.player_id}:${s.row}:${s.col}`
     if (seenShots.current.has(key)) return
@@ -54,10 +95,13 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
     setShots(prev => [...prev, s])
   }
 
-  // ── Realtime: nowe strzały ────────────────────────────────────────────────
-  // Subskrypcja startuje NATYCHMIAST – nie czeka na zakończenie init(),
-  // żeby nie przegapić strzałów które nadejdą w trakcie ładowania historii.
-  // Dedulikacja w addShot chroni przed podwójnym dodaniem (Realtime + history).
+  function showToast(message: string, type: 'enemy' | 'own') {
+    const id = ++toastIdRef.current
+    setToasts(prev => [...prev, { id, message, type }])
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500)
+  }
+
+  // ── Realtime: nowe strzały (natychmiastowa subskrypcja, bez czekania na init) ──
   useEffect(() => {
     const ch = supabase
       .channel(`shots-${gameId}`)
@@ -70,48 +114,75 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
         },
       )
       .subscribe()
-
     return () => { supabase.removeChannel(ch) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId])
 
-  // ── Realtime: zmiany tury ─────────────────────────────────────────────────
+  // ── Realtime: zmiany tury i końca gry ────────────────────────────────────
   useEffect(() => {
     const ch = supabase
       .channel(`turn-${gameId}`)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
-        payload => { setCurrentTurn(payload.new.current_turn) },
+        payload => {
+          if (payload.new.status === 'finished') {
+            // Gra skończona – ustal wynik na podstawie winner_id
+            setGameResult(payload.new.winner_id === playerId ? 'won' : 'lost')
+            setCurrentTurn(null)
+          } else {
+            setCurrentTurn(payload.new.current_turn)
+          }
+        },
       )
       .subscribe()
-
     return () => { supabase.removeChannel(ch) }
-  }, [gameId])
+  }, [gameId, playerId])
 
-  // ── Inicjalizacja: załaduj dane gry i historię strzałów ──────────────────
+  // ── Inicjalizacja ─────────────────────────────────────────────────────────
   useEffect(() => {
     async function init() {
+      // Dane gry
       const { data: game } = await supabase
         .from('games')
-        .select('current_turn, player1_id, player2_id')
+        .select('current_turn, player1_id, player2_id, status, winner_id')
         .eq('id', gameId)
         .single()
-
       if (!game) return
 
       const opponentId = playerNumber === 1 ? game.player2_id : game.player1_id
       opponentIdRef.current = opponentId
       setCurrentTurn(game.current_turn)
 
+      // Odtwarzanie stanu po ponownym połączeniu – gra może być już zakończona
+      if (game.status === 'finished') {
+        setGameResult(game.winner_id === playerId ? 'won' : 'lost')
+      }
+
+      // Pseudonim przeciwnika
       if (opponentId) {
         const { data: opp } = await supabase
           .from('players').select('nickname').eq('id', opponentId).single()
         if (opp) setOpponentNickname(opp.nickname)
       }
 
-      // Załaduj historię strzałów – addShot zdeduplikuje z tym co już
-      // dotarło przez Realtime podczas tego await
+      // Układy statków obu graczy z tabeli boards
+      const { data: boards } = await supabase
+        .from('boards')
+        .select('player_id, ships')
+        .eq('game_id', gameId)
+
+      if (boards) {
+        for (const board of boards) {
+          if (board.player_id === playerId) {
+            setOwnShips(board.ships as PlacedShip[])
+          } else {
+            setEnemyShips(board.ships as PlacedShip[])
+          }
+        }
+      }
+
+      // Historia strzałów
       const { data: history } = await supabase
         .from('shots')
         .select('row, col, result, player_id')
@@ -124,19 +195,42 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
         }
       }
     }
-
     init()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId, playerId, playerNumber])
 
-  // ── Wykrywanie wyniku gry ─────────────────────────────────────────────────
+  // ── Wykrywanie wygranej/przegranej ────────────────────────────────────────
+  // Wynik jest sterowany przez bazę (handleShot + Realtime games UPDATE).
+  // Ten useEffect to fallback na wypadek gdyby Realtime nie dotarł do przegranego.
   useEffect(() => {
     if (gameResult) return
-    const myHits    = myShots.filter(s => s.result === 'hit').length
     const theirHits = theirShots.filter(s => s.result === 'hit').length
-    if (myHits    >= TOTAL_SHIP_CELLS) setGameResult('won')
     if (theirHits >= TOTAL_SHIP_CELLS) setGameResult('lost')
-  }, [myShots, theirShots, gameResult])
+  }, [theirShots, gameResult])
+
+  // ── Toast: nowo zatopiony statek przeciwnika ──────────────────────────────
+  const prevSunkEnemyCount = useRef(0)
+  useEffect(() => {
+    if (sunkEnemyShips.length > prevSunkEnemyCount.current) {
+      const newest = sunkEnemyShips[sunkEnemyShips.length - 1]
+      const def    = SHIP_DEFINITIONS.find(d => d.id === newest.definitionId)
+      showToast(`⚓ Zatopiony! ${def?.name ?? 'Statek'}`, 'enemy')
+    }
+    prevSunkEnemyCount.current = sunkEnemyShips.length
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sunkEnemyShips.length])
+
+  // ── Toast: mój statek zatopiony przez przeciwnika ─────────────────────────
+  const prevSunkOwnCount = useRef(0)
+  useEffect(() => {
+    if (sunkOwnShips.length > prevSunkOwnCount.current) {
+      const newest = sunkOwnShips[sunkOwnShips.length - 1]
+      const def    = SHIP_DEFINITIONS.find(d => d.id === newest.definitionId)
+      showToast(`💥 Twój ${def?.name ?? 'statek'} zatopiony!`, 'own')
+    }
+    prevSunkOwnCount.current = sunkOwnShips.length
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sunkOwnShips.length])
 
   // ── Strzał w planszę przeciwnika ─────────────────────────────────────────
   async function handleShot(row: number, col: number) {
@@ -146,19 +240,23 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
     const result: 'hit' | 'miss' = enemyGrid[row][col] === 'ship' ? 'hit' : 'miss'
 
-    // Natychmiastowa aktualizacja tury zapobiega wielokrotnemu kliknięciu
-    // zanim odpowiedź z bazy dotrze przez Realtime
     setCurrentTurn(opponentIdRef.current)
-
-    // Dodaj lokalnie (Realtime doda ten sam strzał – dedulikacja go odrzuci)
     addShot({ row, col, result, player_id: playerId })
 
-    // Zapisz do bazy – wyzwoli Realtime u przeciwnika
     await supabase.from('shots').insert({ game_id: gameId, player_id: playerId, row, col, result })
 
-    // Przekaż turę (nie przekazuj jeśli to był wygrywający strzał)
     const newMyHits = myShots.filter(s => s.result === 'hit').length + (result === 'hit' ? 1 : 0)
-    if (newMyHits < TOTAL_SHIP_CELLS && opponentIdRef.current) {
+
+    if (newMyHits >= TOTAL_SHIP_CELLS) {
+      // Wygrywający strzał – zaktualizuj status gry w bazie
+      // Realtime games UPDATE powiadomi przegranego o końcu gry
+      setGameResult('won')
+      await supabase
+        .from('games')
+        .update({ status: 'finished', winner_id: playerId, current_turn: null })
+        .eq('id', gameId)
+    } else if (opponentIdRef.current) {
+      // Przekaż turę przeciwnikowi
       await supabase
         .from('games')
         .update({ current_turn: opponentIdRef.current })
@@ -168,8 +266,15 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
   // ── Siatki do renderowania ────────────────────────────────────────────────
 
-  const enemyDisplayGrid = useMemo(() => applyShots(enemyGrid, myShots),    [enemyGrid, myShots])
-  const ownDisplayGrid   = useMemo(() => applyShots(ownGrid,   theirShots), [ownGrid, theirShots])
+  const enemyDisplayGrid = useMemo(() => {
+    const grid = applyShots(enemyGrid, myShots)
+    return markSunkCells(grid, sunkEnemyShips)
+  }, [enemyGrid, myShots, sunkEnemyShips])
+
+  const ownDisplayGrid = useMemo(() => {
+    const grid = applyShots(ownGrid, theirShots)
+    return markSunkCells(grid, sunkOwnShips)
+  }, [ownGrid, theirShots, sunkOwnShips])
 
   const isMyTurn    = currentTurn === playerId
   const myHitCount  = myShots.filter(s => s.result === 'hit').length
@@ -177,7 +282,23 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col items-center gap-6">
+    <div className="flex flex-col items-center gap-6 relative">
+
+      {/* Powiadomienia o zatopieniu – stos w lewym górnym rogu */}
+      <div className="fixed top-4 right-4 flex flex-col gap-2 z-50 pointer-events-none">
+        {toasts.map(toast => (
+          <div
+            key={toast.id}
+            className={`px-4 py-3 rounded-xl border text-sm font-bold shadow-lg animate-fade-in-down ${
+              toast.type === 'enemy'
+                ? 'bg-orange-950 border-orange-700 text-orange-200'
+                : 'bg-red-950 border-red-800 text-red-200'
+            }`}
+          >
+            {toast.message}
+          </div>
+        ))}
+      </div>
 
       {/* Wskaźnik tury */}
       <div className={`px-6 py-3 rounded-xl border text-sm font-bold tracking-wide transition-all ${
@@ -205,7 +326,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between text-xs text-gray-400">
-              <span>Zatopione</span>
+              <span>Zatopione pola</span>
               <span className="font-mono text-white">{myHitCount}/{TOTAL_SHIP_CELLS}</span>
             </div>
             <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
@@ -215,6 +336,23 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
               />
             </div>
           </div>
+
+          {/* Zatopione statki przeciwnika */}
+          {sunkEnemyShips.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">Zatopione</p>
+              {sunkEnemyShips.map(ship => {
+                const def = SHIP_DEFINITIONS.find(d => d.id === ship.definitionId)
+                return (
+                  <div key={`${ship.definitionId}-${ship.instanceIndex}`}
+                    className="flex items-center gap-2 text-xs text-orange-300">
+                    <span>⚓</span>
+                    <span>{def?.name ?? ship.definitionId}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             {[
@@ -246,7 +384,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
           </button>
         </div>
 
-        {/* Plansza przeciwnika – remontuje się gdy lista moich strzałów rośnie */}
+        {/* Plansza przeciwnika */}
         <div className="flex flex-col items-center gap-2">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
             Plansza przeciwnika
@@ -260,7 +398,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
           />
         </div>
 
-        {/* Własna plansza – remontuje się gdy przeciwnik strzela (Realtime) */}
+        {/* Własna plansza */}
         <div className="flex flex-col items-center gap-2">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
             Twoja plansza

@@ -36,3 +36,13 @@
 .animate-explode-spark {
   animation: explode-spark 0.45s ease-out forwards;
 }
+
+/* ─── Animacja powiadomienia o zatopieniu ─── */
+@keyframes fade-in-down {
+  0%   { opacity: 0; transform: translateY(-12px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in-down {
+  animation: fade-in-down 0.25s ease-out forwards;
+}
