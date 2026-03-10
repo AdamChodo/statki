@@ -22,10 +22,11 @@ interface SunkToast {
 }
 
 interface GameViewProps {
-  session:   GameSession
-  ownGrid:   BoardGrid
-  enemyGrid: BoardGrid
-  onBack:    () => void
+  session:      GameSession
+  ownGrid:      BoardGrid
+  enemyGrid:    BoardGrid
+  onBack:       () => void
+  onPlayAgain:  () => void
 }
 
 function applyShots(baseGrid: BoardGrid, shots: Shot[]): BoardGrid {
@@ -49,7 +50,7 @@ function markSunkCells(grid: BoardGrid, sunkShips: PlacedShip[]): BoardGrid {
   return result
 }
 
-export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameViewProps) {
+export default function GameView({ session, ownGrid, enemyGrid, onBack, onPlayAgain }: GameViewProps) {
   const { gameId, playerId, playerNumber } = session
 
   // Jeden zbiorczy stan strzałów – dedulikacja via seenShots
@@ -420,14 +421,26 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
                 </div>
               )}
             </div>
-            <button
-              onClick={onBack}
-              className="py-2 px-3 rounded-lg text-xs font-medium
-                bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
-                transition-colors cursor-pointer whitespace-nowrap"
-            >
-              ← Wróć
-            </button>
+            <div className="flex flex-col gap-2">
+              {gameResult && (
+                <button
+                  onClick={onPlayAgain}
+                  className="py-2 px-3 rounded-lg text-xs font-bold
+                    bg-green-700 hover:bg-green-600 text-white border border-green-500
+                    transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  🔄 Zagraj jeszcze raz
+                </button>
+              )}
+              <button
+                onClick={onBack}
+                className="py-2 px-3 rounded-lg text-xs font-medium
+                  bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
+                  transition-colors cursor-pointer whitespace-nowrap"
+              >
+                ← Wróć
+              </button>
+            </div>
           </div>
 
           {/* Desktop xl: układ pionowy */}
@@ -485,6 +498,16 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
               </div>
             )}
 
+            {gameResult && (
+              <button
+                onClick={onPlayAgain}
+                className="w-full py-2.5 rounded-lg text-sm font-bold
+                  bg-green-700 hover:bg-green-600 text-white border border-green-500
+                  transition-colors cursor-pointer"
+              >
+                🔄 Zagraj jeszcze raz
+              </button>
+            )}
             <button
               onClick={onBack}
               className="mt-auto w-full py-2.5 rounded-lg text-sm font-medium

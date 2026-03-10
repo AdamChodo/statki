@@ -197,6 +197,15 @@ export default function App() {
     setEnemyGrid(null)
   }
 
+  function handlePlayAgain() {
+    setSession(null)
+    setPlacedShips([])
+    setSelectedShip(null)
+    setOwnGrid(null)
+    setEnemyGrid(null)
+    setPhase('lobby')
+  }
+
   function handlePlace(row: number, col: number) {
     if (!selectedShip) return
     const cells = computeCells(row, col, selectedShip.size, orientation)
@@ -309,6 +318,7 @@ export default function App() {
           ownGrid={ownGrid}
           enemyGrid={enemyGrid}
           onBack={handleBackToPlacement}
+          onPlayAgain={handlePlayAgain}
         />
       )}
     </div>
