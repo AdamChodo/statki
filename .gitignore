@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Lokalne ustawienia Claude Code
+.claude/settings.local.json
+
 # Zmienne środowiskowe – nie commitować do repozytorium
 .env
 .env.local

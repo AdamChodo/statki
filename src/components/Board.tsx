@@ -90,6 +90,8 @@ interface PlacementConfig {
 }
 
 interface BoardProps {
+  // Opcjonalna siatka startowa dla trybu walki (zastępuje domyślny układ testowy)
+  initialGrid?: BoardGrid
   readonly?: boolean
   showShips?: boolean
   onCellClick?: (row: number, col: number) => void
@@ -97,11 +99,14 @@ interface BoardProps {
   placement?: PlacementConfig
 }
 
-export default function Board({ readonly = false, showShips = true, onCellClick, placement }: BoardProps) {
+export default function Board({ initialGrid, readonly = false, showShips = true, onCellClick, placement }: BoardProps) {
   const isPlacementMode = !!placement
 
-  // Stan siatki – używany tylko w trybie walki
-  const [grid, setGrid] = useState<BoardGrid>(isPlacementMode ? createEmptyGrid : createTestGrid)
+  // Stan siatki – używany tylko w trybie walki; initialGrid ma pierwszeństwo przed siatką testową
+  const [grid, setGrid] = useState<BoardGrid>(() => {
+    if (initialGrid) return initialGrid.map(r => [...r])
+    return isPlacementMode ? createEmptyGrid() : createTestGrid()
+  })
   // Zbiór kluczy pól z aktywną animacją wybuchu
   const [explosions, setExplosions] = useState<Set<string>>(new Set())
   // Aktualnie podświetlone pole [row, col]
