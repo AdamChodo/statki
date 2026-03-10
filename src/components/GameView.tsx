@@ -329,14 +329,14 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col items-center gap-6 relative">
+    <div className="flex flex-col items-center gap-4 relative w-full">
 
-      {/* Powiadomienia o zatopieniu – stos w lewym górnym rogu */}
-      <div className="fixed top-4 right-4 flex flex-col gap-2 z-50 pointer-events-none">
+      {/* Powiadomienia o zatopieniu – stos w prawym górnym rogu */}
+      <div className="fixed top-4 right-4 flex flex-col gap-2 z-50 pointer-events-none max-w-[calc(100vw-2rem)]">
         {toasts.map(toast => (
           <div
             key={toast.id}
-            className={`px-4 py-3 rounded-xl border text-sm font-bold shadow-lg animate-fade-in-down ${
+            className={`px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold shadow-lg animate-fade-in-down ${
               toast.type === 'enemy'
                 ? 'bg-orange-950 border-orange-700 text-orange-200'
                 : 'bg-red-950 border-red-800 text-red-200'
@@ -348,8 +348,8 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
       </div>
 
       {/* Wskaźnik tury + timer */}
-      <div className="flex items-center gap-4">
-        <div className={`px-6 py-3 rounded-xl border text-sm font-bold tracking-wide transition-all ${
+      <div className="flex items-center gap-3 w-full max-w-xs sm:max-w-none justify-center">
+        <div className={`px-3 sm:px-6 py-2 sm:py-3 rounded-xl border text-xs sm:text-sm font-bold tracking-wide transition-all text-center ${
           gameResult
             ? gameResult === 'won'
               ? 'bg-green-950 border-green-700 text-green-300'
@@ -358,19 +358,17 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
               ? 'bg-green-950 border-green-700 text-green-300 animate-pulse'
               : 'bg-gray-900 border-gray-700 text-gray-400'
         }`}>
-          {gameResult === 'won'  && '🏆 Wygrałeś! Wszystkie statki przeciwnika zatopione!'}
-          {gameResult === 'lost' && '💀 Przegrałeś! Twoje statki zostały zatopione.'}
-          {!gameResult && isMyTurn  && '🎯 Twoja tura — kliknij planszę przeciwnika'}
-          {!gameResult && !isMyTurn && `⏳ Tura: ${opponentNickname || 'Przeciwnik'}`}
+          {gameResult === 'won'  && '🏆 Wygrałeś!'}
+          {gameResult === 'lost' && '💀 Przegrałeś!'}
+          {!gameResult && isMyTurn  && '🎯 Twoja tura'}
+          {!gameResult && !isMyTurn && `⏳ ${opponentNickname || 'Przeciwnik'}`}
         </div>
 
         {/* Kółkowy timer – widoczny tylko podczas aktywnej tury */}
         {!gameResult && (
-          <div className="relative w-12 h-12 flex-shrink-0">
-            <svg width="48" height="48" viewBox="0 0 48 48" className="-rotate-90">
-              {/* Tło kółka */}
+          <div className="relative w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0">
+            <svg width="100%" height="100%" viewBox="0 0 48 48" className="-rotate-90">
               <circle cx="24" cy="24" r="20" fill="none" stroke="#374151" strokeWidth="4" />
-              {/* Postęp */}
               <circle
                 cx="24" cy="24" r="20"
                 fill="none"
@@ -385,8 +383,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
                 }`}
               />
             </svg>
-            {/* Liczba sekund w środku */}
-            <span className={`absolute inset-0 flex items-center justify-center text-sm font-bold font-mono ${
+            <span className={`absolute inset-0 flex items-center justify-center text-xs sm:text-sm font-bold font-mono ${
               isMyTurn
                 ? timeLeft <= 5 ? 'text-red-400' : 'text-white'
                 : 'text-gray-500'
@@ -397,101 +394,143 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
         )}
       </div>
 
-      <div className="flex gap-8 items-start">
+      {/* Plansze + panel – pionowo na mobile, poziomo na xl */}
+      <div className="flex flex-col xl:flex-row gap-4 xl:gap-8 items-center xl:items-start w-full">
 
-        {/* Panel statystyk */}
-        <div className="bg-gray-900 border border-gray-700 rounded-xl p-5 w-56 flex flex-col gap-4 select-none">
-          <h2 className="text-white font-bold text-sm uppercase tracking-widest text-center">
-            Statystyki
-          </h2>
+        {/* Panel statystyk – poziomy pasek na mobile, pionowy panel na xl */}
+        <div className="bg-gray-900 border border-gray-700 rounded-xl p-3 xl:p-5 w-full xl:w-56 select-none">
 
-          <div className="flex flex-col gap-1.5">
-            <div className="flex justify-between text-xs text-gray-400">
-              <span>Zatopione pola</span>
-              <span className="font-mono text-white">{myHitCount}/{TOTAL_SHIP_CELLS}</span>
+          {/* Mobile: układ poziomy (grid 2 kolumny) */}
+          <div className="flex xl:hidden items-center gap-3">
+            <div className="flex items-center gap-3 flex-1">
+              <div className="bg-gray-800 rounded-lg px-3 py-1.5 text-center border border-gray-700 flex-1">
+                <div className="text-lg font-bold font-mono text-red-400">{myHitCount}</div>
+                <div className="text-xs text-gray-500">Trafienia</div>
+              </div>
+              <div className="bg-gray-800 rounded-lg px-3 py-1.5 text-center border border-gray-700 flex-1">
+                <div className="text-lg font-bold font-mono text-slate-400">{myMissCount}</div>
+                <div className="text-xs text-gray-500">Pudła</div>
+              </div>
+              {myHitCount + myMissCount > 0 && (
+                <div className="text-center text-xs text-gray-500 flex-1">
+                  <div className="text-white font-mono text-lg font-bold">
+                    {Math.round(myHitCount / (myHitCount + myMissCount) * 100)}%
+                  </div>
+                  <div>Celność</div>
+                </div>
+              )}
             </div>
-            <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-red-500 rounded-full transition-all duration-300"
-                style={{ width: `${(myHitCount / TOTAL_SHIP_CELLS) * 100}%` }}
+            <button
+              onClick={onBack}
+              className="py-2 px-3 rounded-lg text-xs font-medium
+                bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
+                transition-colors cursor-pointer whitespace-nowrap"
+            >
+              ← Wróć
+            </button>
+          </div>
+
+          {/* Desktop xl: układ pionowy */}
+          <div className="hidden xl:flex flex-col gap-4">
+            <h2 className="text-white font-bold text-sm uppercase tracking-widest text-center">
+              Statystyki
+            </h2>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="flex justify-between text-xs text-gray-400">
+                <span>Zatopione pola</span>
+                <span className="font-mono text-white">{myHitCount}/{TOTAL_SHIP_CELLS}</span>
+              </div>
+              <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-red-500 rounded-full transition-all duration-300"
+                  style={{ width: `${(myHitCount / TOTAL_SHIP_CELLS) * 100}%` }}
+                />
+              </div>
+            </div>
+
+            {sunkEnemyShips.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-gray-500 uppercase tracking-wider">Zatopione</p>
+                {sunkEnemyShips.map(ship => {
+                  const def = SHIP_DEFINITIONS.find(d => d.id === ship.definitionId)
+                  return (
+                    <div key={`${ship.definitionId}-${ship.instanceIndex}`}
+                      className="flex items-center gap-2 text-xs text-orange-300">
+                      <span>⚓</span>
+                      <span>{def?.name ?? ship.definitionId}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: 'Trafienia', value: myHitCount,  color: 'text-red-400'   },
+                { label: 'Pudła',     value: myMissCount, color: 'text-slate-400' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="bg-gray-800 rounded-lg p-3 text-center border border-gray-700">
+                  <div className={`text-2xl font-bold font-mono ${color}`}>{value}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">{label}</div>
+                </div>
+              ))}
+            </div>
+
+            {myHitCount + myMissCount > 0 && (
+              <div className="text-center text-xs text-gray-500">
+                Celność: <span className="text-white font-mono">
+                  {Math.round(myHitCount / (myHitCount + myMissCount) * 100)}%
+                </span>
+              </div>
+            )}
+
+            <button
+              onClick={onBack}
+              className="mt-auto w-full py-2.5 rounded-lg text-sm font-medium
+                bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
+                transition-colors cursor-pointer"
+            >
+              ← Wróć
+            </button>
+          </div>
+        </div>
+
+        {/* Plansze – obok siebie na sm+, jedna pod drugą na xs */}
+        <div className="flex flex-col sm:flex-row gap-4 sm:gap-6 items-center sm:items-start justify-center w-full">
+
+          {/* Plansza przeciwnika */}
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              Plansza przeciwnika
+            </p>
+            <div className="overflow-x-auto">
+              <Board
+                key={myShots.length}
+                initialGrid={enemyDisplayGrid}
+                showShips={false}
+                readonly={!isMyTurn || !!gameResult}
+                onCellClick={handleShot}
               />
             </div>
           </div>
 
-          {/* Zatopione statki przeciwnika */}
-          {sunkEnemyShips.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <p className="text-xs text-gray-500 uppercase tracking-wider">Zatopione</p>
-              {sunkEnemyShips.map(ship => {
-                const def = SHIP_DEFINITIONS.find(d => d.id === ship.definitionId)
-                return (
-                  <div key={`${ship.definitionId}-${ship.instanceIndex}`}
-                    className="flex items-center gap-2 text-xs text-orange-300">
-                    <span>⚓</span>
-                    <span>{def?.name ?? ship.definitionId}</span>
-                  </div>
-                )
-              })}
+          {/* Własna plansza */}
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              Twoja plansza
+            </p>
+            <div className="overflow-x-auto">
+              <Board
+                key={theirShots.length}
+                initialGrid={ownDisplayGrid}
+                showShips={true}
+                readonly={true}
+              />
             </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { label: 'Trafienia', value: myHitCount,  color: 'text-red-400'   },
-              { label: 'Pudła',     value: myMissCount, color: 'text-slate-400' },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="bg-gray-800 rounded-lg p-3 text-center border border-gray-700">
-                <div className={`text-2xl font-bold font-mono ${color}`}>{value}</div>
-                <div className="text-xs text-gray-500 mt-0.5">{label}</div>
-              </div>
-            ))}
           </div>
 
-          {myHitCount + myMissCount > 0 && (
-            <div className="text-center text-xs text-gray-500">
-              Celność: <span className="text-white font-mono">
-                {Math.round(myHitCount / (myHitCount + myMissCount) * 100)}%
-              </span>
-            </div>
-          )}
-
-          <button
-            onClick={onBack}
-            className="mt-auto w-full py-2.5 rounded-lg text-sm font-medium
-              bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600
-              transition-colors cursor-pointer"
-          >
-            ← Wróć
-          </button>
         </div>
-
-        {/* Plansza przeciwnika */}
-        <div className="flex flex-col items-center gap-2">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Plansza przeciwnika
-          </p>
-          <Board
-            key={myShots.length}
-            initialGrid={enemyDisplayGrid}
-            showShips={false}
-            readonly={!isMyTurn || !!gameResult}
-            onCellClick={handleShot}
-          />
-        </div>
-
-        {/* Własna plansza */}
-        <div className="flex flex-col items-center gap-2">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-            Twoja plansza
-          </p>
-          <Board
-            key={theirShots.length}
-            initialGrid={ownDisplayGrid}
-            showShips={true}
-            readonly={true}
-          />
-        </div>
-
       </div>
     </div>
   )

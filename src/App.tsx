@@ -227,7 +227,7 @@ export default function App() {
   if (phase === 'lobby') return <Lobby onEnterGame={handleEnterGame} />
 
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center gap-10 py-10">
+    <div className="min-h-screen bg-gray-950 flex flex-col items-center gap-6 md:gap-10 py-6 md:py-10 px-3 sm:px-4 overflow-x-hidden">
 
       {/* Nagłówek */}
       <div className="flex flex-col items-center gap-2">
@@ -258,7 +258,7 @@ export default function App() {
 
       {/* ── FAZA ROZSTAWIANIA ────────────────────────────────────────── */}
       {phase === 'placement' && (
-        <div className="flex gap-10 items-start">
+        <div className="flex flex-col md:flex-row gap-6 md:gap-10 items-start w-full max-w-fit mx-auto">
           <ShipPanel
             placedShips={placedShips}
             selectedShip={selectedShip}

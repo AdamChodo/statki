@@ -31,7 +31,7 @@ export default function ShipPanel({
   const anyPlaced = placedShips.length > 0
 
   return (
-    <div className="bg-gray-900 border border-gray-700 rounded-xl p-5 w-64 flex flex-col gap-4 select-none">
+    <div className="bg-gray-900 border border-gray-700 rounded-xl p-5 w-full md:w-64 flex flex-col gap-4 select-none">
       <h2 className="text-white font-bold text-base uppercase tracking-widest text-center">
         Twoje statki
       </h2>

@@ -192,7 +192,7 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
       return (
         <div
           key={colIdx}
-          className={`relative w-12 h-12 border border-blue-900 flex items-center justify-center
+          className={`relative w-7 h-7 sm:w-10 sm:h-10 md:w-12 md:h-12 border border-blue-900 flex items-center justify-center
             select-none transition-colors duration-100 ${bg}`}
           onClick={() => {
             if (!placement!.selectedShip || !previewCells || !previewValid) return
@@ -212,14 +212,14 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
     return (
       <div
         key={colIdx}
-        className={`relative w-12 h-12 border border-blue-900 flex items-center justify-center
-          text-sm font-bold select-none transition-colors duration-100 ${bg}`}
+        className={`relative w-7 h-7 sm:w-10 sm:h-10 md:w-12 md:h-12 border border-blue-900 flex items-center justify-center
+          text-xs sm:text-sm font-bold select-none transition-colors duration-100 ${bg}`}
         onClick={() => handleCombatClick(rowIdx, colIdx)}
         onMouseEnter={() => setHoveredCell([rowIdx, colIdx])}
         onMouseLeave={() => setHoveredCell(null)}
       >
-        {state === 'miss' && <span className="text-slate-400 text-xl leading-none font-black">×</span>}
-        {state === 'sunk' && <span className="text-orange-200 text-base leading-none">⚓</span>}
+        {state === 'miss' && <span className="text-slate-400 text-sm sm:text-xl leading-none font-black">×</span>}
+        {state === 'sunk' && <span className="text-orange-200 text-xs sm:text-base leading-none">⚓</span>}
         {exploding && <ExplosionOverlay isHit={grid[rowIdx][colIdx] === 'hit'} />}
       </div>
     )
@@ -232,10 +232,10 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
 
   return (
     <div className={`inline-block ${showCrosshair ? 'crosshair-cursor' : ''}`}>
-      {/* Nagłówek kolumn */}
-      <div className="flex ml-12">
+      {/* Nagłówek kolumn – offset dopasowany do szerokości etykiety wiersza */}
+      <div className="flex ml-7 sm:ml-10 md:ml-12">
         {COL_LABELS.map(label => (
-          <div key={label} className="w-12 h-7 flex items-center justify-center text-sm font-semibold text-gray-400">
+          <div key={label} className="w-7 sm:w-10 md:w-12 h-6 sm:h-7 flex items-center justify-center text-xs sm:text-sm font-semibold text-gray-400">
             {label}
           </div>
         ))}
@@ -244,7 +244,7 @@ export default function Board({ initialGrid, readonly = false, showShips = true,
       {/* Wiersze planszy */}
       {Array.from({ length: 10 }, (_, rowIdx) => (
         <div key={rowIdx} className="flex">
-          <div className="w-12 h-12 flex items-center justify-center text-sm font-semibold text-gray-400">
+          <div className="w-7 h-7 sm:w-10 sm:h-10 md:w-12 md:h-12 flex items-center justify-center text-xs sm:text-sm font-semibold text-gray-400">
             {ROW_LABELS[rowIdx]}
           </div>
           {Array.from({ length: 10 }, (_, colIdx) => renderCell(rowIdx, colIdx))}
