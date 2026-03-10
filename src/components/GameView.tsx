@@ -76,6 +76,10 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
 
   const opponentIdRef = useRef<string | null>(null)
 
+  // isMyTurn musi być zadeklarowane PRZED hookami które go używają (useEffect timera)
+  // – const nie jest hoistowane, użycie przed deklaracją rzuca ReferenceError
+  const isMyTurn = currentTurn === playerId
+
   // ── Computed ──────────────────────────────────────────────────────────────
 
   const myShots    = useMemo(() => shots.filter(s => s.player_id === playerId),  [shots, playerId])
@@ -319,7 +323,7 @@ export default function GameView({ session, ownGrid, enemyGrid, onBack }: GameVi
     return markSunkCells(grid, sunkOwnShips)
   }, [ownGrid, theirShots, sunkOwnShips])
 
-  const isMyTurn    = currentTurn === playerId
+
   const myHitCount  = myShots.filter(s => s.result === 'hit').length
   const myMissCount = myShots.filter(s => s.result === 'miss').length
 
